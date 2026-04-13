@@ -1,0 +1,112 @@
+#include <EEPROM.h>
+
+const int NUM = 5;
+const int pins[NUM] = {A0, A1, A2, A3, A4};
+const String names[NUM] = {"THUMB", "INDEX", "MIDDLE", "RING", "PINKY"};
+
+#define ADDR_MAGIC 0
+#define ADDR_DATA 2
+#define MAGIC 0xAB
+
+int flatVals[NUM];
+int bentVals[NUM];
+
+void readAverage(int* arr) {
+  for(int j = 0; j < NUM; j++) {
+    long sum = 0;
+    for(int i = 0; i < 50; i++) {
+      sum += analogRead(pins[j]);
+      delay(10);
+    }
+    arr[j] = sum / 50;
+  }
+}
+
+void printValues(int* arr, String label) {
+  Serial.println("\n--- " + label + " ---");
+  for(int i = 0; i < NUM; i++) {
+    Serial.print(names[i]);
+    Serial.print(": ");
+    Serial.println(arr[i]);
+  }
+}
+
+void saveToEEPROM() {
+  EEPROM.write(ADDR_MAGIC, MAGIC);
+  int addr = ADDR_DATA;
+  for(int i = 0; i < NUM; i++) {
+    EEPROM.put(addr, flatVals[i]); addr += 2;
+    EEPROM.put(addr, bentVals[i]); addr += 2;
+  }
+  Serial.println("\nСохранено в EEPROM!");
+}
+
+void runCalibration() {
+  Serial.println("\n=== КАЛИБРОВКА ===");
+
+  // FLAT
+  Serial.println("\n1. РАСПРАВЬТЕ все пальцы!");
+  Serial.println("Ждем 4 секунды...");
+  for(int i = 4; i > 0; i--) {
+    Serial.println(i);
+    delay(1000);
+  }
+  readAverage(flatVals);
+  printValues(flatVals, "FLAT (прямые)");
+
+  // BENT
+  Serial.println("\n2. СОЖМИТЕ все пальцы в кулак!");
+  Serial.println("Ждем 4 секунды...");
+  for(int i = 4; i > 0; i--) {
+    Serial.println(i);
+    delay(1000);
+  }
+  readAverage(bentVals);
+  printValues(bentVals, "BENT (согнутые)");
+
+  saveToEEPROM();
+  Serial.println("\nКалибровка завершена!");
+  Serial.println("Отправьте 'c' чтобы повторить");
+}
+
+void setup() {
+  Serial.begin(9600);
+  Serial.println("SIGN BRIDGE — Калибровка");
+
+  if(EEPROM.read(ADDR_MAGIC) != MAGIC) {
+    Serial.println("Нет данных — запускаем калибровку!");
+    runCalibration();
+  } else {
+    int addr = ADDR_DATA;
+    for(int i = 0; i < NUM; i++) {
+      EEPROM.get(addr, flatVals[i]); addr += 2;
+      EEPROM.get(addr, bentVals[i]); addr += 2;
+    }
+    Serial.println("Данные загружены из EEPROM!");
+    printValues(flatVals, "FLAT");
+    printValues(bentVals, "BENT");
+    Serial.println("\nОтправьте 'c' для новой калибровки");
+  }
+}
+
+void loop() {
+  // Живые значения каждые 300мс
+  static unsigned long t = 0;
+  if(millis() - t > 300) {
+    t = millis();
+    Serial.print("LIVE: ");
+    for(int i = 0; i < NUM; i++) {
+      Serial.print(names[i]);
+      Serial.print("=");
+      Serial.print(analogRead(pins[i]));
+      if(i < NUM-1) Serial.print(" | ");
+    }
+    Serial.println();
+  }
+
+  // Ввод команды
+  if(Serial.available()) {
+    char c = tolower(Serial.read());
+    if(c == 'c') runCalibration();
+  }
+}
